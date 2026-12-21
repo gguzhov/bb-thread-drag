@@ -30,6 +30,7 @@ import { toast } from "sonner";
 import { z } from "zod";
 import { tree, sorted, empty, type Layout, type Target } from "./model.ts";
 import { begin } from "./drag.ts";
+import { rowState } from "./row-state.ts";
 import "./style.css";
 
 const key = "thread-drag:layout-v1";
@@ -78,6 +79,12 @@ function GlyphButton({
     </button>
   );
 }
+const badgeLabels = {
+  error: "Ошибка",
+  question: "Требуется ответ",
+  done: "Новый ответ",
+};
+
 function Line({
   t,
   hidden,
@@ -104,6 +111,17 @@ function Line({
       drafts.has(t.id) || hidden.some((c) => drafts.has(c.id)),
     rowStatus: useSidebarThreadRowStatus(t.id),
   });
+  const { badge, running } = rowState(t, hidden);
+  const showNative =
+    status.rowStatus ||
+    ![
+      "none",
+      "runtime",
+      "waiting-for-input",
+      "unread-error",
+      "unread-success",
+      "queued-failed",
+    ].includes(status.indicator);
   const { splitProps } = useSplit(t.id);
   const requests = useRequests();
   return (
@@ -135,11 +153,24 @@ function Line({
           }}
         >
           <span className="td-handle">
-            <Provider
-              providerKind="agent"
-              provider={{ id: t.providerId }}
-              className="td-provider"
-            />
+            <span className="td-mark">
+              <Provider
+                providerKind="agent"
+                provider={{ id: t.providerId }}
+                className="td-provider"
+              />
+              {badge && (
+                <span
+                  className="td-badge"
+                  data-status={badge}
+                  role="img"
+                  title={badgeLabels[badge]}
+                  aria-label={badgeLabels[badge]}
+                >
+                  {badge === "error" ? "!" : badge === "question" ? "?" : null}
+                </span>
+              )}
+            </span>
           </span>
           <span className="td-name">
             <ThreadTitle threadId={t.id} />
@@ -149,9 +180,22 @@ function Line({
               ↗ {origin}
             </span>
           )}
-          <span aria-label={status.label ?? undefined}>
-            <Glyph indicator={status.indicator} rowStatus={status.rowStatus} />
-          </span>
+          {showNative && (
+            <span aria-label={status.label ?? undefined}>
+              <Glyph
+                indicator={status.indicator}
+                rowStatus={status.rowStatus}
+              />
+            </span>
+          )}
+          {(running || status.rowStatus?.tone === "running") && (
+            <span
+              className="td-loader"
+              role="img"
+              aria-label="В работе"
+              title="В работе"
+            />
+          )}
         </a>
         <button
           className="td-archive"

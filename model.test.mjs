@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { tree, empty, zoneAt } from "./model.ts";
+import { rowState } from "./row-state.ts";
+
 const items = ["a", "b", "c", "d", "e"].map((id, i) => ({
   id,
   projectId: i === 4 ? "q" : "p",
@@ -58,4 +60,59 @@ test("смена родителя, снятие вложенности, запр
     assert.throws(() => make().move("c", { id, zone: "child" }));
   assert.throws(() => make().move("c", { id: "d", zone: "after" }));
   assert.throws(() => make().move("a", { id: "unknown", zone: "project" }));
+});
+
+const idle = {
+  status: "idle",
+  runtimeStatus: "idle",
+  indicator: "none",
+  queuedWork: "none",
+  isUnread: false,
+  activity: {
+    workflows: 0,
+    backgroundAgents: 0,
+    backgroundCommands: 0,
+    planMode: 0,
+  },
+  parentThreadId: null,
+};
+const child = { ...idle, parentThreadId: "a", isUnread: true };
+const running = { ...idle, status: "active", runtimeStatus: "active" };
+const question = { ...running, hasPendingInteraction: true };
+const failed = { ...child, status: "error", runtimeStatus: "error" };
+test("новый ответ и ошибка дочернего треда видны даже при пустом индикаторе BB", () => {
+  assert.equal(rowState(child, []).badge, "done");
+  assert.equal(rowState(failed, []).badge, "error");
+  for (const t of [child, failed])
+    assert.equal(rowState({ ...t, isUnread: false }, []).badge, null);
+  assert.equal(rowState({ ...idle, queuedWork: "failed" }, []).badge, "error");
+});
+test("вопрос приостанавливает индикатор работы до ответа", () => {
+  assert.deepEqual(rowState(question, []), {
+    badge: "question",
+    running: false,
+  });
+  assert.deepEqual(rowState(running, []), { badge: null, running: true });
+  assert.deepEqual(rowState(idle, []), { badge: null, running: false });
+});
+test("свёрнутая ветка показывает важнейшее уведомление и параллельную работу", () => {
+  assert.deepEqual(rowState(idle, [child, question, running, failed]), {
+    badge: "error",
+    running: true,
+  });
+  assert.deepEqual(rowState(running, [child, question]), {
+    badge: "question",
+    running: true,
+  });
+  assert.equal(rowState(idle, [child]).badge, "done");
+  assert.equal(
+    rowState(idle, [
+      { ...idle, activity: { ...idle.activity, backgroundAgents: 1 } },
+    ]).running,
+    true,
+  );
+  assert.equal(
+    rowState({ ...idle, runtimeStatus: "provisioning" }, []).running,
+    true,
+  );
 });
