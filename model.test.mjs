@@ -63,6 +63,9 @@ test("смена родителя, снятие вложенности, запр
 });
 
 const idle = {
+  lastReadAt: 10,
+  latestAttentionAt: 10,
+  experimental_statusChangedAt: 10,
   status: "idle",
   runtimeStatus: "idle",
   indicator: "none",
@@ -76,7 +79,12 @@ const idle = {
   },
   parentThreadId: null,
 };
-const child = { ...idle, parentThreadId: "a", isUnread: true };
+const child = {
+  ...idle,
+  parentThreadId: "a",
+  isUnread: true,
+  latestAttentionAt: 20,
+};
 const running = { ...idle, status: "active", runtimeStatus: "active" };
 const question = { ...running, hasPendingInteraction: true };
 const failed = { ...child, status: "error", runtimeStatus: "error" };
@@ -110,7 +118,7 @@ test("свёрнутая ветка показывает важнейшее ув
     badge: "question",
     running: true,
   });
-  assert.equal(rowState(idle, [child]).badge, "branch");
+  assert.equal(rowState(idle, [child]).badge, "done");
   assert.equal(
     rowState(idle, [
       { ...idle, activity: { ...idle.activity, backgroundAgents: 1 } },
@@ -123,22 +131,29 @@ test("свёрнутая ветка показывает важнейшее ув
   );
 });
 
-test("прочитанный родитель не получает зелёную точку от свёрнутых детей", () => {
+test("вход в родительский тред гасит зелёный статус, не читая дочерние ответы", () => {
   const parent = { ...idle, isUnread: true, indicator: "unread-success" };
-  const children = [child, child];
-  assert.equal(rowState(parent, children).badge, "done");
-  const read = { ...parent, isUnread: false };
-  assert.deepEqual(rowState(read, children), {
-    badge: "branch",
-    running: false,
-  });
+  assert.equal(rowState(parent, [child], 0, true).badge, null);
+  const read = { ...parent, isUnread: false, lastReadAt: 21 };
+  assert.equal(rowState(read, [child]).badge, null);
+  assert.equal(rowState(child, []).badge, "done");
+  assert.equal(rowState(idle, [child], 20).badge, null);
   assert.equal(
-    rowState(read, [{ ...child, isUnread: false }, child]).badge,
-    "branch",
+    rowState(idle, [{ ...child, latestAttentionAt: 21 }], 20).badge,
+    "done",
   );
-  assert.equal(rowState(read, []).badge, null);
-  assert.equal(rowState(read, [{ ...child, isUnread: false }]).badge, null);
-  assert.equal(rowState(parent, []).badge, "done");
+  assert.equal(
+    rowState(idle, [{ ...child, experimental_statusChangedAt: 22 }], 20).badge,
+    "done",
+  );
+  assert.equal(rowState(parent, [], 20).badge, "done");
+});
+test("при входе сохраняются запросы, ошибки и текущая работа", () => {
+  assert.deepEqual(rowState(idle, [child, question, running], 20, true), {
+    badge: "question",
+    running: true,
+  });
+  assert.equal(rowState(idle, [failed], 20, true).badge, "error");
 });
 test("прочтение не сбрасывает вопросы и ошибки отправки", () => {
   assert.equal(
@@ -158,11 +173,11 @@ test("один индикатор для любого числа дочерни�
   for (const size of [1, 3, 25]) {
     const children = Array(size).fill(child);
     assert.deepEqual(rowState(idle, children), {
-      badge: "branch",
+      badge: "done",
       running: false,
     });
     assert.deepEqual(rowState(running, children), {
-      badge: "branch",
+      badge: "done",
       running: true,
     });
     assert.deepEqual(rowState(child, children), {

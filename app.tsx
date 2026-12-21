@@ -30,10 +30,20 @@ import { toast } from "sonner";
 import { z } from "zod";
 import { tree, sorted, empty, type Layout, type Target } from "./model.ts";
 import { begin } from "./drag.ts";
-import { rowState } from "./row-state.ts";
+import { replyTime, rowState } from "./row-state.ts";
 import "./style.css";
 
 const key = "thread-drag:layout-v1";
+const seenKey = "thread-drag:seen-replies";
+function readSeen(): Record<string, number> {
+  try {
+    return z
+      .record(z.string(), z.number().nonnegative())
+      .parse(JSON.parse(localStorage.getItem(seenKey) ?? "{}"));
+  } catch {
+    return {};
+  }
+}
 const invalidParent = z.object({
   body: z.object({
     code: z.literal("parent_thread_invalid"),
@@ -83,13 +93,13 @@ const badgeLabels = {
   error: "Ошибка",
   question: "Требуется ответ",
   done: "Новый ответ",
-  branch: "Новый ответ в дочернем треде",
 };
 
 function Line({
   t,
   hidden,
   active,
+  seenThrough,
   toggle,
   start,
   open,
@@ -99,6 +109,7 @@ function Line({
   t: Thread;
   hidden: Thread[];
   active: boolean;
+  seenThrough: number;
   toggle?: () => void;
   start: (e: ReactPointer) => void;
   open: () => void;
@@ -112,7 +123,7 @@ function Line({
       drafts.has(t.id) || hidden.some((c) => drafts.has(c.id)),
     rowStatus: useSidebarThreadRowStatus(t.id),
   });
-  const { badge, running } = rowState(t, hidden);
+  const { badge, running } = rowState(t, hidden, seenThrough, active);
   const spinning = running || status.rowStatus?.tone === "running";
   const label = [badge && badgeLabels[badge], spinning && "В работе"]
     .filter(Boolean)
@@ -237,11 +248,13 @@ export function List({
   const { threads, projects, status } = useThreads();
   const drafts = useSidebarThreadDraftIds();
   const [layout, set] = useState<Layout | null>(read);
+  const [seen, setSeen] = useState(readSeen);
   const saving = useRef(false),
     cancel = useRef<(() => void) | undefined>(undefined);
   useEffect(() => {
     const sync = (e: StorageEvent) => {
       if (e.key === key) set(read());
+      if (e.key === seenKey) setSeen(readSeen());
     };
     window.addEventListener("storage", sync);
     return () => {
@@ -283,6 +296,26 @@ export function List({
       ),
     [threads, projects, layout],
   );
+  function descendants(id: string): Thread[] {
+    return (model.rows.get(id) ?? []).flatMap((t) => [t, ...descendants(t.id)]);
+  }
+  const lastReply = activeThreadId
+    ? descendants(activeThreadId).reduce(
+        (latest, child) => Math.max(latest, replyTime(child)),
+        0,
+      )
+    : 0;
+  useEffect(() => {
+    if (!activeThreadId || lastReply <= (seen[activeThreadId] ?? 0)) return;
+    const next = { ...seen, [activeThreadId]: lastReply };
+    setSeen(next);
+    try {
+      localStorage.setItem(seenKey, JSON.stringify(next));
+    } catch {
+      // Keep acknowledgement in memory if this window disallows storage.
+    }
+  }, [activeThreadId, lastReply, seen]);
+
   if (status === "error")
     return <div role="alert">Не удалось загрузить треды</div>;
   if (!layout || status === "loading")
@@ -367,9 +400,6 @@ export function List({
       saving.current = false;
     }
   }
-  function descendants(id: string): Thread[] {
-    return (model.rows.get(id) ?? []).flatMap((t) => [t, ...descendants(t.id)]);
-  }
   function branch(id: string, depth: number, root: string): React.ReactNode {
     return model.rows.get(id)?.map((t) => {
       const closed = state.closed.includes(t.id);
@@ -387,6 +417,7 @@ export function List({
             drafts={drafts}
             origin={origin}
             active={activeThreadId === t.id}
+            seenThrough={seen[t.id] ?? 0}
             hidden={closed ? descendants(t.id) : []}
             toggle={model.rows.has(t.id) ? () => toggle(t.id) : undefined}
             start={(e) => {

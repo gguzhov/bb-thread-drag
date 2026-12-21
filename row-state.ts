@@ -7,16 +7,30 @@ type Signal = Pick<
   | "indicator"
   | "hasPendingInteraction"
   | "isUnread"
+  | "lastReadAt"
+  | "latestAttentionAt"
+  | "experimental_statusChangedAt"
   | "queuedWork"
   | "activity"
 >;
 
-// BB 0.52's status resolver deliberately ignores unread results on child threads.
-export function rowState(thread: Signal, folded: readonly Signal[]) {
+// A successful child turn can advance the status timestamp without moving latestAttentionAt.
+export function replyTime(t: Signal) {
+  return t.isUnread && t.status === "idle"
+    ? Math.max(t.latestAttentionAt, t.experimental_statusChangedAt)
+    : 0;
+}
+
+export function rowState(
+  thread: Signal,
+  folded: readonly Signal[],
+  seenThrough = 0,
+  active = false,
+) {
+  const cutoff = Math.max(thread.lastReadAt ?? 0, seenThrough);
   let failed = false,
     waiting = false,
     done = false,
-    branch = false,
     running = false;
   function collect(t: Signal, foldedChild: boolean) {
     const question =
@@ -28,10 +42,9 @@ export function rowState(thread: Signal, folded: readonly Signal[]) {
       t.indicator === "queued-failed";
     failed ||= error;
     waiting ||= question;
-    if (t.isUnread && t.status === "idle" && !question && !error) {
-      if (foldedChild) branch = true;
-      else done = true;
-    }
+    done ||=
+      !active &&
+      (foldedChild ? replyTime(t) > cutoff : t.isUnread && t.status === "idle");
     running ||=
       (!question &&
         (t.runtimeStatus === "starting" ||
@@ -46,15 +59,7 @@ export function rowState(thread: Signal, folded: readonly Signal[]) {
   collect(thread, false);
   for (const child of folded) collect(child, true);
   return {
-    badge: failed
-      ? "error"
-      : waiting
-        ? "question"
-        : done
-          ? "done"
-          : branch
-            ? "branch"
-            : null,
+    badge: failed ? "error" : waiting ? "question" : done ? "done" : null,
     running,
   } as const;
 }

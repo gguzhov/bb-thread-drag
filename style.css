@@ -218,9 +218,6 @@
 .td-status[data-status="done"] .td-badge {
   background: currentColor;
 }
-.td-status[data-status="branch"] .td-badge {
-  border: 1.75px solid currentColor;
-}
 .td-status:is([data-status="question"], [data-status="error"]) .td-badge {
   display: grid;
   place-items: center;

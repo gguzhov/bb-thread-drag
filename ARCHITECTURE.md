@@ -1,6 +1,6 @@
 # Устройство
 
-BB → experimental_threadList → List → tree → Line. Строки поступают из experimental_useSidebarThreads, начальная сортировка проектов и свёрнутые ветки из thread-list через listPreferences. Ключ localStorage thread-drag:layout-v1 хранит порядок и свёрнутые ветки. Старое поле groups игнорируется.
+BB → experimental_threadList → List → tree → Line. Строки поступают из experimental_useSidebarThreads, начальная сортировка проектов и свёрнутые ветки из thread-list через listPreferences. Ключ localStorage thread-drag:layout-v1 хранит порядок и свёрнутые ветки. Старое поле groups игнорируется. Ключ thread-drag:seen-replies хранит для открытых веток время последнего уведомления потомков. Плагин не меняет прочитанность дочерних тредов на сервере.
 
 drag.ts определяет цель жеста. model.ts проверяет дерево и рассчитывает новое место. В пределах одного проекта смена родителя идёт через sdk.threads.update. Настройка sidebar.threadListProvider равна thread-drag/list, штатное значение thread-list/thread-list.
 
