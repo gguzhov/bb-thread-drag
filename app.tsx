@@ -1,0 +1,435 @@
+import {
+  useState,
+  useRef,
+  useEffect,
+  useMemo,
+  type PointerEvent as ReactPointer,
+} from "react";
+import {
+  definePluginApp,
+  experimental_useSidebarThreads as useThreads,
+  experimental_useThreadRequests as useRequests,
+  experimental_ThreadStatusGlyph as Glyph,
+  experimental_ThreadActionsMenu as Menu,
+  experimental_ThreadActionsContextMenu as Context,
+  experimental_Icon as Icon,
+  experimental_ProviderIcon as Provider,
+  experimental_useSidebarThreadSplit as useSplit,
+  experimental_resolveThreadStatus as resolveStatus,
+  ThreadTitle,
+  useSdk,
+  useRpc,
+  useBbNavigate,
+  useSidebarThreadRowStatus,
+  useSidebarThreadDraftIds,
+  type PluginSidebarThread as Thread,
+  type PluginThreadListProps,
+} from "@get-bb/plugin-sdk/app";
+import type { contract } from "./server";
+import { toast } from "sonner";
+import { z } from "zod";
+import { tree, sorted, empty, type Layout, type Target } from "./model.ts";
+import { begin } from "./drag.ts";
+import "./style.css";
+
+const key = "thread-drag:layout-v1";
+const invalidParent = z.object({
+  body: z.object({
+    code: z.literal("parent_thread_invalid"),
+    details: z.object({ reason: z.string() }),
+  }),
+});
+const ids = z.array(z.string());
+const layoutSchema = z.object({
+  order: z.record(z.string(), ids),
+  closed: ids,
+  projects: ids,
+});
+const prefs = z.object({
+  preferences: z.object({
+    sectionOrder: ids,
+    collapsedProjects: ids,
+    collapsedThreads: ids,
+  }),
+});
+function read() {
+  try {
+    return layoutSchema.parse(JSON.parse(localStorage.getItem(key) ?? "null"));
+  } catch {
+    return null;
+  }
+}
+function GlyphButton({
+  closed,
+  toggle,
+}: {
+  closed: boolean;
+  toggle: () => void;
+}) {
+  return (
+    <button
+      className="td-fold"
+      aria-label={closed ? "Развернуть" : "Свернуть"}
+      aria-expanded={!closed}
+      data-sidebar-rename-anchor=""
+      onClick={toggle}
+    >
+      <Icon name={closed ? "ChevronRight" : "ChevronDown"} />
+    </button>
+  );
+}
+function Line({
+  t,
+  hidden,
+  active,
+  toggle,
+  start,
+  open,
+  drafts,
+  origin,
+}: {
+  t: Thread;
+  hidden: Thread[];
+  active: boolean;
+  toggle?: () => void;
+  start: (e: ReactPointer) => void;
+  open: () => void;
+  drafts: ReadonlySet<string>;
+  origin?: string;
+}) {
+  const status = resolveStatus({
+    thread: t,
+    hiddenThreads: hidden,
+    hasUnsubmittedDraft:
+      drafts.has(t.id) || hidden.some((c) => drafts.has(c.id)),
+    rowStatus: useSidebarThreadRowStatus(t.id),
+  });
+  const { splitProps } = useSplit(t.id);
+  const requests = useRequests();
+  return (
+    <Context thread={t}>
+      <div className="td-row" data-td-target={t.id} data-active={active}>
+        {toggle ? (
+          <GlyphButton closed={hidden.length > 0} toggle={toggle} />
+        ) : (
+          <span className="td-space" />
+        )}
+        <a
+          href={t.href}
+          aria-current={active ? "page" : undefined}
+          data-sidebar-thread-id={t.id}
+          data-sidebar-thread-shortcut-target=""
+          title={
+            t.displayTitle + (origin ? " · Рабочий проект: " + origin : "")
+          }
+          draggable={false}
+          onPointerDown={(e) => {
+            splitProps.onPointerDown?.(e);
+            start(e);
+          }}
+          onClick={(e) => {
+            if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+              e.preventDefault();
+              open();
+            }
+          }}
+        >
+          <span className="td-handle">
+            <Provider
+              providerKind="agent"
+              provider={{ id: t.providerId }}
+              className="td-provider"
+            />
+          </span>
+          <span className="td-name">
+            <ThreadTitle threadId={t.id} />
+          </span>
+          {origin && (
+            <span className="td-origin" title={"Рабочий проект: " + origin}>
+              ↗ {origin}
+            </span>
+          )}
+          <span aria-label={status.label ?? undefined}>
+            <Glyph indicator={status.indicator} rowStatus={status.rowStatus} />
+          </span>
+        </a>
+        <button
+          className="td-archive"
+          aria-label="В архив"
+          title="В архив"
+          onClick={() => void requests.requestArchive([t.id])}
+        >
+          <Icon name="Archive" />
+        </button>
+        <Menu
+          thread={t}
+          trigger={(props) => (
+            <button
+              {...props}
+              className="td-more"
+              aria-label="Действия с тредом"
+            >
+              <Icon name="MoreHorizontal" fallback="Ellipsis" />
+            </button>
+          )}
+        />
+      </div>
+    </Context>
+  );
+}
+export function List({
+  activeThreadId,
+  experimental_scrollElement: scroll,
+  onNavigate,
+  isCompactViewport,
+}: PluginThreadListProps) {
+  const rpc = useRpc<typeof contract>();
+  const sdk = useSdk(),
+    nav = useBbNavigate();
+  const { threads, projects, status } = useThreads();
+  const drafts = useSidebarThreadDraftIds();
+  const [layout, set] = useState<Layout | null>(read);
+  const saving = useRef(false),
+    cancel = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => {
+    const sync = (e: StorageEvent) => {
+      if (e.key === key) set(read());
+    };
+    window.addEventListener("storage", sync);
+    return () => {
+      cancel.current?.();
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
+  useEffect(() => {
+    if (layout) return;
+    let alive = true;
+    sdk.plugins
+      .callRpc({
+        pluginId: "thread-list",
+        method: "listPreferences",
+        input: null,
+        outputSchema: prefs,
+      })
+      .then(({ preferences: p }) => {
+        if (alive)
+          set({
+            ...empty(),
+            projects: p.sectionOrder.map((x) => x.replace(/^project:/, "")),
+            closed: [...p.collapsedProjects, ...p.collapsedThreads],
+          });
+      })
+      .catch(() => {
+        if (alive) set(empty());
+      });
+    return () => {
+      alive = false;
+    };
+  }, [sdk, layout]);
+  const model = useMemo(
+    () =>
+      tree(
+        threads.filter((t) => !t.isArchived && !t.isHidden),
+        projects.map((p) => p.id),
+        layout ?? empty(),
+      ),
+    [threads, projects, layout],
+  );
+  if (status === "error")
+    return <div role="alert">Не удалось загрузить треды</div>;
+  if (!layout || status === "loading")
+    return <div role="status">Загрузка тредов…</div>;
+  const state = layout;
+  function save(next: Layout) {
+    localStorage.setItem(key, JSON.stringify(next));
+    set(next);
+  }
+  function toggle(id: string) {
+    if (saving.current) return;
+    try {
+      save({
+        ...state,
+        closed: state.closed.includes(id)
+          ? state.closed.filter((x) => x !== id)
+          : [...state.closed, id],
+      });
+    } catch {
+      toast.error("Не удалось сохранить состояние списка");
+    }
+  }
+  async function drop(t: Thread, target: Target) {
+    if (t.id === target.id || saving.current) return;
+    saving.current = true;
+    try {
+      const { next, parentThreadId, projectId } = model.move(t.id, target);
+      if (projectId !== t.projectId) {
+        const { token, count } = await rpc.call("prepareMove", {
+          threadId: t.id,
+          from: t.projectId,
+          to: projectId,
+          previousParent: t.parentThreadId,
+          parent: parentThreadId,
+        });
+        const name = projects.find((p) => p.id === projectId)?.name;
+        const confirmed = await new Promise<boolean>((resolve) => {
+          toast("Перенести в «" + name + "»?", {
+            description:
+              "Тредов в ветке: " +
+              count +
+              ". Рабочей станет папка проекта. Плагин изменит базу BB напрямую и сохранит исходные привязки.",
+            duration: 30000,
+            action: { label: "Перенести", onClick: () => resolve(true) },
+            cancel: { label: "Отмена", onClick: () => resolve(false) },
+            onDismiss: () => resolve(false),
+            onAutoClose: () => resolve(false),
+          });
+        });
+        if (!confirmed) return;
+        const result = await rpc.call("applyMove", { token });
+        toast.success(
+          result.refreshed
+            ? "Проект и рабочая папка изменены."
+            : "Тред перенесён. Обновите окно BB.",
+        );
+      } else if (parentThreadId !== t.parentThreadId) {
+        const updated = await sdk.threads.update({
+          threadId: t.id,
+          parentThreadId,
+        });
+        if (updated.parentThreadId !== parentThreadId)
+          throw new Error("BB не подтвердил смену родителя");
+      }
+      save(next);
+    } catch (err) {
+      const reason = invalidParent.safeParse(err).data?.body.details.reason;
+      if (reason === "too_deep") {
+        toast.error(
+          "Ветка не помещается в четыре уровня. Выберите родителя выше.",
+        );
+      } else if (reason === "cycle" || reason === "self") {
+        toast.error("Нельзя вложить тред в себя или своего потомка.");
+      } else if (reason) {
+        toast.error("Родительский тред недоступен. Выберите другой.");
+      } else {
+        toast.error(
+          err instanceof Error ? err.message : "Не удалось переместить тред",
+        );
+      }
+    } finally {
+      saving.current = false;
+    }
+  }
+  function descendants(id: string): Thread[] {
+    return (model.rows.get(id) ?? []).flatMap((t) => [t, ...descendants(t.id)]);
+  }
+  function branch(id: string, depth: number, root: string): React.ReactNode {
+    return model.rows.get(id)?.map((t) => {
+      const closed = state.closed.includes(t.id);
+      const origin =
+        t.projectId === root || root === "pinned"
+          ? undefined
+          : projects.find((p) => p.id === t.projectId)?.name;
+      return (
+        <div
+          key={t.id}
+          style={{ paddingInlineStart: depth > 0 && depth <= 5 ? 12 : 0 }}
+        >
+          <Line
+            t={t}
+            drafts={drafts}
+            origin={origin}
+            active={activeThreadId === t.id}
+            hidden={closed ? descendants(t.id) : []}
+            toggle={model.rows.has(t.id) ? () => toggle(t.id) : undefined}
+            start={(e) => {
+              cancel.current?.();
+              cancel.current = begin(
+                e.nativeEvent,
+                scroll,
+                (target) => void drop(t, target),
+              );
+            }}
+            open={() => {
+              nav.toThread(t.id);
+              onNavigate();
+            }}
+          />
+          {!closed && branch(t.id, depth + 1, root)}
+        </div>
+      );
+    });
+  }
+  return (
+    <div className="td-list" data-compact={isCompactViewport}>
+      {model.rows.has("pinned") && (
+        <>
+          <div className="td-label">Закреплённые</div>
+          {branch("pinned", 0, "pinned")}
+        </>
+      )}
+      {sorted([...projects], state.projects).map((p) => {
+        const closed = state.closed.includes(p.id);
+        const hidden = closed ? descendants(p.id) : [];
+        const badge = resolveStatus({
+          thread: null,
+          hiddenThreads: hidden,
+          rowStatus: null,
+          hasUnsubmittedDraft: hidden.some((c) => drafts.has(c.id)),
+        });
+        return (
+          <section key={p.id} data-sidebar-project-id={p.id}>
+            <div data-sidebar-rename-row="">
+              <div
+                className="td-head"
+                data-td-target={p.id}
+                data-td-project="true"
+              >
+                <button
+                  type="button"
+                  title={p.name}
+                  className="td-name"
+                  aria-expanded={!closed}
+                  onClick={() => toggle(p.id)}
+                >
+                  {p.name}
+                </button>
+                <GlyphButton closed={closed} toggle={() => toggle(p.id)} />
+                {closed && <Glyph indicator={badge.indicator} />}
+                <a
+                  className="td-settings"
+                  href={p.settingsHref}
+                  aria-label="Настройки проекта"
+                  title="Настройки проекта"
+                >
+                  <Icon name="Settings" />
+                </a>
+                <button
+                  title="Новый тред"
+                  aria-label="Новый тред"
+                  onClick={() => {
+                    nav.toCompose({ projectId: p.id, focusPrompt: true });
+                    onNavigate();
+                  }}
+                >
+                  <Icon name="Plus" />
+                </button>
+              </div>
+            </div>
+            {!closed &&
+              (branch(p.id, 0, p.id) ?? (
+                <div className="td-empty">Нет тредов</div>
+              ))}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+export default definePluginApp((app) =>
+  app.slots.experimental_threadList({
+    id: "list",
+    title: "Треды по местам",
+    description: "Порядок, группировка по проектам и дочерние треды",
+    component: List,
+  }),
+);

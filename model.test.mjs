@@ -1,0 +1,61 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { tree, empty, zoneAt } from "./model.ts";
+const items = ["a", "b", "c", "d", "e"].map((id, i) => ({
+  id,
+  projectId: i === 4 ? "q" : "p",
+  parentThreadId: i === 3 ? "c" : null,
+  isPinned: false,
+  createdAt: 5 - i,
+}));
+const make = (state = empty(), data = items) =>
+  tree(data, ["p", "q"], JSON.parse(JSON.stringify(state)));
+const ids = (m, k) => m.rows.get(k)?.map((t) => t.id);
+test("края и центр", () =>
+  assert.deepEqual([0, 0.25, 0.45, 0.8, 1].map(zoneAt), [
+    "before",
+    "before",
+    "child",
+    "after",
+    "after",
+  ]));
+test("вверх, вниз, повторное чтение", () => {
+  const up = make().move("c", { id: "a", zone: "before" });
+  assert.deepEqual(ids(make(up.next), "p"), ["c", "a", "b"]);
+  assert.deepEqual(
+    ids(make(make(up.next).move("c", { id: "b", zone: "after" }).next), "p"),
+    ["a", "b", "c"],
+  );
+});
+test("проект берётся из BB, локальное перемещение не подменяет папку", () => {
+  const state = { ...empty(), groups: { c: "q" }, closed: ["q"] };
+  const m = make(state);
+  assert.deepEqual(ids(m, "q"), ["e"]);
+  assert.equal(m.path("d").root, "p");
+  for (const zone of ["before", "after", "child", "project"]) {
+    const move = m.move("c", { id: zone === "project" ? "q" : "e", zone });
+    assert.equal(move.projectId, "q");
+    assert.equal(move.parentThreadId, zone === "child" ? "e" : null);
+    assert.deepEqual(ids(make(move.next), "q"), ["e"]);
+  }
+  assert.deepEqual(ids(m, "p"), ["a", "b", "c"]);
+  assert.equal(m.byId.get("d").parentThreadId, "c");
+});
+test("смена родителя, снятие вложенности, запрет циклов", () => {
+  assert.equal(
+    make().move("a", { id: "d", zone: "child" }).parentThreadId,
+    "d",
+  );
+  assert.equal(
+    make().move("b", { id: "d", zone: "after" }).parentThreadId,
+    "c",
+  );
+  assert.equal(
+    make().move("d", { id: "p", zone: "project" }).parentThreadId,
+    null,
+  );
+  for (const id of ["c", "d"])
+    assert.throws(() => make().move("c", { id, zone: "child" }));
+  assert.throws(() => make().move("c", { id: "d", zone: "after" }));
+  assert.throws(() => make().move("a", { id: "unknown", zone: "project" }));
+});
