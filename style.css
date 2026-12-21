@@ -94,9 +94,6 @@
 .td-row > a {
   padding-block: 3px;
 }
-.td-status:empty {
-  display: none;
-}
 .td-list[data-compact="false"] .td-row {
   --hit: 20px;
 }
@@ -191,50 +188,60 @@
   width: 10px;
 }
 .td-status {
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  flex: none;
-  gap: 5px;
-}
-.td-replies {
-  font-size: 11px;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-  color: var(--muted-foreground, currentColor);
-}
-.td-badge {
-  display: grid;
+  display: inline-grid;
+  grid-template: 100% / 100%;
   place-items: center;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  font:
-    800 11px/1 system-ui,
-    sans-serif;
-  color: #fff;
-  background: #d9303c;
+  flex: none;
+  width: 18px;
+  height: 18px;
 }
-.td-badge[data-status="question"] {
-  background: #ffc021;
-  color: #241a00;
-}
-.td-badge[data-status="done"] {
-  width: 9px;
-  height: 9px;
-  margin-inline: 2.5px;
-  background: #16b75b;
+.td-status > * {
+  grid-area: 1 / 1;
 }
 .td-loader {
+  width: 17px;
+  height: 17px;
+  color: #4a96fc;
+  animation: td-rotate 0.95s linear infinite;
+}
+.td-status[data-status]:not([data-status="working"]) .td-loader {
+  width: 20px;
+  height: 20px;
+}
+.td-badge {
   box-sizing: border-box;
-  width: 14px;
-  height: 14px;
-  flex: none;
-  border: 2px solid #438df04d;
-  border-top-color: #428af0;
-  border-right-color: #428af0;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  animation: td-rotate 0.85s linear infinite;
+  color: #20b975;
+}
+.td-status[data-status="done"] .td-badge {
+  background: currentColor;
+}
+.td-status[data-status="branch"] .td-badge {
+  border: 1.75px solid currentColor;
+}
+.td-status:is([data-status="question"], [data-status="error"]) .td-badge {
+  display: grid;
+  place-items: center;
+  width: 13px;
+  height: 13px;
+  font:
+    800 10px/1 system-ui,
+    sans-serif;
+  color: white;
+  background: #e4384b;
+}
+.td-status[data-status="question"] .td-badge {
+  background: #ffbf30;
+  color: #332000;
+}
+.td-status:is([data-status="question"], [data-status="error"])
+  .td-loader
+  + .td-badge {
+  width: 11px;
+  height: 11px;
+  font-size: 9px;
 }
 @keyframes td-rotate {
   to {

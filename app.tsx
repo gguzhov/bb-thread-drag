@@ -83,6 +83,7 @@ const badgeLabels = {
   error: "Ошибка",
   question: "Требуется ответ",
   done: "Новый ответ",
+  branch: "Новый ответ в дочернем треде",
 };
 
 function Line({
@@ -111,18 +112,14 @@ function Line({
       drafts.has(t.id) || hidden.some((c) => drafts.has(c.id)),
     rowStatus: useSidebarThreadRowStatus(t.id),
   });
-  const { badge, replies, running } = rowState(t, hidden);
-  const replyLabel = `Непрочитанных тредов в свёрнутой ветке: ${replies}`;
+  const { badge, running } = rowState(t, hidden);
+  const spinning = running || status.rowStatus?.tone === "running";
+  const label = [badge && badgeLabels[badge], spinning && "В работе"]
+    .filter(Boolean)
+    .join(" · ");
   const showNative =
     status.rowStatus ||
-    ![
-      "none",
-      "runtime",
-      "waiting-for-input",
-      "unread-error",
-      "unread-success",
-      "queued-failed",
-    ].includes(status.indicator);
+    ["draft", "plan-mode", "queued-waiting"].includes(status.indicator);
   const { splitProps } = useSplit(t.id);
   const requests = useRequests();
   return (
@@ -168,45 +165,41 @@ function Line({
               ↗ {origin}
             </span>
           )}
-          <span className="td-status">
-            {showNative && (
-              <span aria-label={status.label ?? undefined}>
-                <Glyph
-                  indicator={status.indicator}
-                  rowStatus={status.rowStatus}
-                />
-              </span>
-            )}
-            {replies > 0 && (
-              <span
-                className="td-replies"
-                role="img"
-                aria-label={replyLabel}
-                title={replyLabel}
-              >
-                ↳{replies}
-              </span>
-            )}
-            {(running || status.rowStatus?.tone === "running") && (
-              <span
-                className="td-loader"
-                role="img"
-                aria-label="В работе"
-                title="В работе"
+          {label ? (
+            <span
+              className="td-status"
+              role="img"
+              title={label}
+              aria-label={label}
+              data-status={badge ?? "working"}
+            >
+              {spinning && (
+                <svg
+                  className="td-loader"
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  aria-hidden="true"
+                >
+                  <circle cx="10" cy="10" r="8" opacity=".3" />
+                  <path d="M10 2a8 8 0 0 1 8 8" strokeLinecap="round" />
+                </svg>
+              )}
+              {badge && (
+                <span className="td-badge">
+                  {badge === "error" ? "!" : badge === "question" ? "?" : null}
+                </span>
+              )}
+            </span>
+          ) : showNative ? (
+            <span className="td-status" title={status.label ?? undefined}>
+              <Glyph
+                indicator={status.indicator}
+                rowStatus={status.rowStatus}
               />
-            )}
-            {badge && (
-              <span
-                className="td-badge"
-                data-status={badge}
-                role="img"
-                title={badgeLabels[badge]}
-                aria-label={badgeLabels[badge]}
-              >
-                {badge === "error" ? "!" : badge === "question" ? "?" : null}
-              </span>
-            )}
-          </span>
+            </span>
+          ) : null}
         </a>
         <button
           className="td-archive"

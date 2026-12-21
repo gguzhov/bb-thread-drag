@@ -16,7 +16,7 @@ export function rowState(thread: Signal, folded: readonly Signal[]) {
   let failed = false,
     waiting = false,
     done = false,
-    replies = 0,
+    branch = false,
     running = false;
   function collect(t: Signal, foldedChild: boolean) {
     const question =
@@ -29,7 +29,7 @@ export function rowState(thread: Signal, folded: readonly Signal[]) {
     failed ||= error;
     waiting ||= question;
     if (t.isUnread && t.status === "idle" && !question && !error) {
-      if (foldedChild) replies++;
+      if (foldedChild) branch = true;
       else done = true;
     }
     running ||=
@@ -46,8 +46,15 @@ export function rowState(thread: Signal, folded: readonly Signal[]) {
   collect(thread, false);
   for (const child of folded) collect(child, true);
   return {
-    badge: failed ? "error" : waiting ? "question" : done ? "done" : null,
-    replies,
+    badge: failed
+      ? "error"
+      : waiting
+        ? "question"
+        : done
+          ? "done"
+          : branch
+            ? "branch"
+            : null,
     running,
   } as const;
 }

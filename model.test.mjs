@@ -90,32 +90,27 @@ test("новый ответ и ошибка дочернего треда вид
 test("вопрос приостанавливает индикатор работы до ответа", () => {
   assert.deepEqual(rowState(question, []), {
     badge: "question",
-    replies: 0,
     running: false,
   });
   assert.deepEqual(rowState(running, []), {
     badge: null,
-    replies: 0,
     running: true,
   });
   assert.deepEqual(rowState(idle, []), {
     badge: null,
-    replies: 0,
     running: false,
   });
 });
 test("свёрнутая ветка показывает важнейшее уведомление и параллельную работу", () => {
   assert.deepEqual(rowState(idle, [child, question, running, failed]), {
     badge: "error",
-    replies: 1,
     running: true,
   });
   assert.deepEqual(rowState(running, [child, question]), {
     badge: "question",
-    replies: 1,
     running: true,
   });
-  assert.equal(rowState(idle, [child]).badge, null);
+  assert.equal(rowState(idle, [child]).badge, "branch");
   assert.equal(
     rowState(idle, [
       { ...idle, activity: { ...idle.activity, backgroundAgents: 1 } },
@@ -134,15 +129,15 @@ test("прочитанный родитель не получает зелёну
   assert.equal(rowState(parent, children).badge, "done");
   const read = { ...parent, isUnread: false };
   assert.deepEqual(rowState(read, children), {
-    badge: null,
-    replies: 2,
+    badge: "branch",
     running: false,
   });
   assert.equal(
-    rowState(read, [{ ...child, isUnread: false }, child]).replies,
-    1,
+    rowState(read, [{ ...child, isUnread: false }, child]).badge,
+    "branch",
   );
-  assert.equal(rowState(read, []).replies, 0);
+  assert.equal(rowState(read, []).badge, null);
+  assert.equal(rowState(read, [{ ...child, isUnread: false }]).badge, null);
   assert.equal(rowState(parent, []).badge, "done");
 });
 test("прочтение не сбрасывает вопросы и ошибки отправки", () => {
@@ -154,7 +149,25 @@ test("прочтение не сбрасывает вопросы и ошибк�
   assert.equal(rowState({ ...idle, queuedWork: "failed" }, []).badge, "error");
   assert.equal(rowState(idle, [question]).badge, "question");
   assert.equal(
-    rowState(idle, [{ ...child, hasPendingInteraction: true }]).replies,
-    0,
+    rowState(idle, [{ ...child, hasPendingInteraction: true }]).badge,
+    "question",
   );
+});
+
+test("один индикатор для любого числа дочерних ответов, включая работающую ветку", () => {
+  for (const size of [1, 3, 25]) {
+    const children = Array(size).fill(child);
+    assert.deepEqual(rowState(idle, children), {
+      badge: "branch",
+      running: false,
+    });
+    assert.deepEqual(rowState(running, children), {
+      badge: "branch",
+      running: true,
+    });
+    assert.deepEqual(rowState(child, children), {
+      badge: "done",
+      running: false,
+    });
+  }
 });
