@@ -111,7 +111,8 @@ function Line({
       drafts.has(t.id) || hidden.some((c) => drafts.has(c.id)),
     rowStatus: useSidebarThreadRowStatus(t.id),
   });
-  const { badge, running } = rowState(t, hidden);
+  const { badge, replies, running } = rowState(t, hidden);
+  const replyLabel = `Непрочитанных тредов в свёрнутой ветке: ${replies}`;
   const showNative =
     status.rowStatus ||
     ![
@@ -153,24 +154,11 @@ function Line({
           }}
         >
           <span className="td-handle">
-            <span className="td-mark">
-              <Provider
-                providerKind="agent"
-                provider={{ id: t.providerId }}
-                className="td-provider"
-              />
-              {badge && (
-                <span
-                  className="td-badge"
-                  data-status={badge}
-                  role="img"
-                  title={badgeLabels[badge]}
-                  aria-label={badgeLabels[badge]}
-                >
-                  {badge === "error" ? "!" : badge === "question" ? "?" : null}
-                </span>
-              )}
-            </span>
+            <Provider
+              providerKind="agent"
+              provider={{ id: t.providerId }}
+              className="td-provider"
+            />
           </span>
           <span className="td-name">
             <ThreadTitle threadId={t.id} />
@@ -180,22 +168,45 @@ function Line({
               ↗ {origin}
             </span>
           )}
-          {showNative && (
-            <span aria-label={status.label ?? undefined}>
-              <Glyph
-                indicator={status.indicator}
-                rowStatus={status.rowStatus}
+          <span className="td-status">
+            {showNative && (
+              <span aria-label={status.label ?? undefined}>
+                <Glyph
+                  indicator={status.indicator}
+                  rowStatus={status.rowStatus}
+                />
+              </span>
+            )}
+            {replies > 0 && (
+              <span
+                className="td-replies"
+                role="img"
+                aria-label={replyLabel}
+                title={replyLabel}
+              >
+                ↳{replies}
+              </span>
+            )}
+            {(running || status.rowStatus?.tone === "running") && (
+              <span
+                className="td-loader"
+                role="img"
+                aria-label="В работе"
+                title="В работе"
               />
-            </span>
-          )}
-          {(running || status.rowStatus?.tone === "running") && (
-            <span
-              className="td-loader"
-              role="img"
-              aria-label="В работе"
-              title="В работе"
-            />
-          )}
+            )}
+            {badge && (
+              <span
+                className="td-badge"
+                data-status={badge}
+                role="img"
+                title={badgeLabels[badge]}
+                aria-label={badgeLabels[badge]}
+              >
+                {badge === "error" ? "!" : badge === "question" ? "?" : null}
+              </span>
+            )}
+          </span>
         </a>
         <button
           className="td-archive"

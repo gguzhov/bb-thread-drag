@@ -16,18 +16,22 @@ export function rowState(thread: Signal, folded: readonly Signal[]) {
   let failed = false,
     waiting = false,
     done = false,
+    replies = 0,
     running = false;
-  function collect(t: Signal) {
+  function collect(t: Signal, foldedChild: boolean) {
     const question =
       t.hasPendingInteraction || t.indicator === "waiting-for-input";
-    failed ||=
-      t.indicator === "unread-error" ||
-      (t.status === "error" && t.isUnread) ||
+    const error =
+      (t.isUnread &&
+        (t.status === "error" || t.indicator === "unread-error")) ||
       t.queuedWork === "failed" ||
       t.indicator === "queued-failed";
+    failed ||= error;
     waiting ||= question;
-    done ||=
-      t.indicator === "unread-success" || (t.status === "idle" && t.isUnread);
+    if (t.isUnread && t.status === "idle" && !question && !error) {
+      if (foldedChild) replies++;
+      else done = true;
+    }
     running ||=
       (!question &&
         (t.runtimeStatus === "starting" ||
@@ -39,10 +43,11 @@ export function rowState(thread: Signal, folded: readonly Signal[]) {
       t.activity.backgroundCommands > 0 ||
       t.activity.workflows > 0;
   }
-  collect(thread);
-  folded.forEach(collect);
+  collect(thread, false);
+  for (const child of folded) collect(child, true);
   return {
     badge: failed ? "error" : waiting ? "question" : done ? "done" : null,
+    replies,
     running,
   } as const;
 }

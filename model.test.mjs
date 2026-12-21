@@ -90,21 +90,32 @@ test("новый ответ и ошибка дочернего треда вид
 test("вопрос приостанавливает индикатор работы до ответа", () => {
   assert.deepEqual(rowState(question, []), {
     badge: "question",
+    replies: 0,
     running: false,
   });
-  assert.deepEqual(rowState(running, []), { badge: null, running: true });
-  assert.deepEqual(rowState(idle, []), { badge: null, running: false });
+  assert.deepEqual(rowState(running, []), {
+    badge: null,
+    replies: 0,
+    running: true,
+  });
+  assert.deepEqual(rowState(idle, []), {
+    badge: null,
+    replies: 0,
+    running: false,
+  });
 });
 test("свёрнутая ветка показывает важнейшее уведомление и параллельную работу", () => {
   assert.deepEqual(rowState(idle, [child, question, running, failed]), {
     badge: "error",
+    replies: 1,
     running: true,
   });
   assert.deepEqual(rowState(running, [child, question]), {
     badge: "question",
+    replies: 1,
     running: true,
   });
-  assert.equal(rowState(idle, [child]).badge, "done");
+  assert.equal(rowState(idle, [child]).badge, null);
   assert.equal(
     rowState(idle, [
       { ...idle, activity: { ...idle.activity, backgroundAgents: 1 } },
@@ -114,5 +125,36 @@ test("свёрнутая ветка показывает важнейшее ув
   assert.equal(
     rowState({ ...idle, runtimeStatus: "provisioning" }, []).running,
     true,
+  );
+});
+
+test("прочитанный родитель не получает зелёную точку от свёрнутых детей", () => {
+  const parent = { ...idle, isUnread: true, indicator: "unread-success" };
+  const children = [child, child];
+  assert.equal(rowState(parent, children).badge, "done");
+  const read = { ...parent, isUnread: false };
+  assert.deepEqual(rowState(read, children), {
+    badge: null,
+    replies: 2,
+    running: false,
+  });
+  assert.equal(
+    rowState(read, [{ ...child, isUnread: false }, child]).replies,
+    1,
+  );
+  assert.equal(rowState(read, []).replies, 0);
+  assert.equal(rowState(parent, []).badge, "done");
+});
+test("прочтение не сбрасывает вопросы и ошибки отправки", () => {
+  assert.equal(
+    rowState({ ...failed, isUnread: false, indicator: "unread-error" }, [])
+      .badge,
+    null,
+  );
+  assert.equal(rowState({ ...idle, queuedWork: "failed" }, []).badge, "error");
+  assert.equal(rowState(idle, [question]).badge, "question");
+  assert.equal(
+    rowState(idle, [{ ...child, hasPendingInteraction: true }]).replies,
+    0,
   );
 });

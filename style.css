@@ -94,7 +94,7 @@
 .td-row > a {
   padding-block: 3px;
 }
-.td-row > a > span:last-child:empty:not(.td-loader) {
+.td-status:empty {
   display: none;
 }
 .td-list[data-compact="false"] .td-row {
@@ -190,24 +190,27 @@
 .td-list[data-compact="true"] .td-space {
   width: 10px;
 }
-.td-mark {
+.td-status {
   display: inline-flex;
-  position: relative;
-  width: 15px;
-  height: 15px;
+  align-items: center;
+  justify-content: flex-end;
+  flex: none;
+  gap: 5px;
+}
+.td-replies {
+  font-size: 11px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground, currentColor);
 }
 .td-badge {
-  position: absolute;
-  top: -4px;
-  right: -3px;
   display: grid;
   place-items: center;
-  width: 11px;
-  height: 11px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
-  box-shadow: 0 0 0 1px var(--sidebar, var(--background));
   font:
-    800 9px/1 system-ui,
+    800 11px/1 system-ui,
     sans-serif;
   color: #fff;
   background: #d9303c;
@@ -219,7 +222,7 @@
 .td-badge[data-status="done"] {
   width: 9px;
   height: 9px;
-  top: -3px;
+  margin-inline: 2.5px;
   background: #16b75b;
 }
 .td-loader {
