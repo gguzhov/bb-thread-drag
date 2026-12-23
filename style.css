@@ -198,6 +198,11 @@
 .td-status > * {
   grid-area: 1 / 1;
 }
+.td-clock {
+  width: 16px;
+  height: 16px;
+  color: var(--muted-foreground, currentColor);
+}
 .td-loader {
   width: 17px;
   height: 17px;
@@ -214,6 +219,9 @@
   height: 8px;
   border-radius: 50%;
   color: #20b975;
+}
+.td-status[data-status="child"] .td-badge {
+  background: #4a96fc;
 }
 .td-status[data-status="done"] .td-badge {
   background: currentColor;

@@ -11,7 +11,6 @@ type Signal = Pick<
   | "latestAttentionAt"
   | "experimental_statusChangedAt"
   | "queuedWork"
-  | "activity"
 >;
 
 // A successful child turn can advance the status timestamp without moving latestAttentionAt.
@@ -19,6 +18,22 @@ export function replyTime(t: Signal) {
   return t.isUnread && t.status === "idle"
     ? Math.max(t.latestAttentionAt, t.experimental_statusChangedAt)
     : 0;
+}
+
+const waitLabels = {
+  pending: "Ожидает запуска",
+  starting: "Запускается",
+  provisioning: "Подготовка окружения",
+  "waiting-for-host": "Ожидает подключения машины",
+  stopping: "Останавливается",
+};
+
+export function waitLabel(t: Signal) {
+  if (Object.hasOwn(waitLabels, t.runtimeStatus))
+    return waitLabels[t.runtimeStatus as keyof typeof waitLabels];
+  if (t.queuedWork === "waiting" || t.indicator === "queued-waiting")
+    return "Сообщение в очереди";
+  return null;
 }
 
 export function rowState(
@@ -29,37 +44,39 @@ export function rowState(
 ) {
   const cutoff = Math.max(thread.lastReadAt ?? 0, seenThrough);
   let failed = false,
+    question = false,
+    done = false;
+  let running = false,
     waiting = false,
-    done = false,
-    running = false;
+    childRunning = false;
   function collect(t: Signal, foldedChild: boolean) {
-    const question =
+    const needsInput =
       t.hasPendingInteraction || t.indicator === "waiting-for-input";
-    const error =
+    failed ||=
       (t.isUnread &&
         (t.status === "error" || t.indicator === "unread-error")) ||
       t.queuedWork === "failed" ||
       t.indicator === "queued-failed";
-    failed ||= error;
-    waiting ||= question;
+    question ||= needsInput;
     done ||=
       !active &&
       (foldedChild ? replyTime(t) > cutoff : t.isUnread && t.status === "idle");
-    running ||=
-      (!question &&
-        (t.runtimeStatus === "starting" ||
-          t.runtimeStatus === "active" ||
-          t.runtimeStatus === "provisioning" ||
-          t.runtimeStatus === "stopping" ||
-          t.indicator === "runtime")) ||
-      t.activity.backgroundAgents > 0 ||
-      t.activity.backgroundCommands > 0 ||
-      t.activity.workflows > 0;
+
+    // A background shell can live long after its thread has finished.
+    if (t.status === "active" && t.runtimeStatus === "active" && !needsInput) {
+      if (foldedChild) childRunning = true;
+      else running = true;
+    } else {
+      waiting ||= waitLabel(t) !== null;
+    }
   }
   collect(thread, false);
   for (const child of folded) collect(child, true);
-  return {
-    badge: failed ? "error" : waiting ? "question" : done ? "done" : null,
-    running,
-  } as const;
+
+  if (failed) return { badge: "error", running } as const;
+  if (question) return { badge: "question", running } as const;
+  if (done) return { badge: "done", running } as const;
+  if (!running && waiting) return { badge: "waiting", running } as const;
+  if (!running && childRunning) return { badge: "child", running } as const;
+  return { badge: null, running } as const;
 }

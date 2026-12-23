@@ -109,25 +109,79 @@ test("вопрос приостанавливает индикатор рабо�
     running: false,
   });
 });
-test("свёрнутая ветка показывает важнейшее уведомление и параллельную работу", () => {
+test("свёрнутая ветка передаёт уведомления без ложного вращения у родителя", () => {
   assert.deepEqual(rowState(idle, [child, question, running, failed]), {
     badge: "error",
-    running: true,
+    running: false,
   });
   assert.deepEqual(rowState(running, [child, question]), {
     badge: "question",
     running: true,
   });
   assert.equal(rowState(idle, [child]).badge, "done");
-  assert.equal(
-    rowState(idle, [
-      { ...idle, activity: { ...idle.activity, backgroundAgents: 1 } },
-    ]).running,
-    true,
+  assert.deepEqual(rowState(idle, [running]), {
+    badge: "child",
+    running: false,
+  });
+  assert.deepEqual(rowState(idle, [question]), {
+    badge: "question",
+    running: false,
+  });
+});
+
+test("простаивающий тред с фоновой командой не крутится", () => {
+  for (const field of ["backgroundCommands", "backgroundAgents", "workflows"]) {
+    const background = {
+      ...idle,
+      activity: { ...idle.activity, [field]: 1 },
+      indicator: "background-command",
+    };
+    assert.deepEqual(rowState(background, []), { badge: null, running: false });
+    assert.deepEqual(rowState(idle, [background]), {
+      badge: null,
+      running: false,
+    });
+    assert.deepEqual(
+      rowState({ ...question, activity: background.activity }, []),
+      { badge: "question", running: false },
+    );
+  }
+  assert.equal(rowState({ ...idle, indicator: "runtime" }, []).running, false);
+});
+
+test("часы для очереди, подготовки и ожидания машины, вращение только при выполнении", () => {
+  for (const runtimeStatus of [
+    "pending",
+    "starting",
+    "provisioning",
+    "waiting-for-host",
+    "stopping",
+  ]) {
+    const paused = { ...running, runtimeStatus };
+    assert.deepEqual(rowState(paused, []), {
+      badge: "waiting",
+      running: false,
+    });
+    assert.deepEqual(rowState(idle, [paused]), {
+      badge: "waiting",
+      running: false,
+    });
+  }
+  assert.deepEqual(rowState({ ...idle, queuedWork: "waiting" }, []), {
+    badge: "waiting",
+    running: false,
+  });
+  assert.deepEqual(rowState({ ...running, queuedWork: "waiting" }, []), {
+    badge: null,
+    running: true,
+  });
+  assert.deepEqual(
+    rowState({ ...question, runtimeStatus: "waiting-for-host" }, []),
+    { badge: "question", running: false },
   );
   assert.equal(
-    rowState({ ...idle, runtimeStatus: "provisioning" }, []).running,
-    true,
+    rowState({ ...idle, runtimeStatus: "active" }, []).running,
+    false,
   );
 });
 
@@ -151,7 +205,7 @@ test("вход в родительский тред гасит зелёный с
 test("при входе сохраняются запросы, ошибки и текущая работа", () => {
   assert.deepEqual(rowState(idle, [child, question, running], 20, true), {
     badge: "question",
-    running: true,
+    running: false,
   });
   assert.equal(rowState(idle, [failed], 20, true).badge, "error");
 });

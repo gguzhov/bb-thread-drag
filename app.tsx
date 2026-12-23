@@ -30,7 +30,7 @@ import { toast } from "sonner";
 import { z } from "zod";
 import { tree, sorted, empty, type Layout, type Target } from "./model.ts";
 import { begin } from "./drag.ts";
-import { replyTime, rowState } from "./row-state.ts";
+import { replyTime, rowState, waitLabel } from "./row-state.ts";
 import "./style.css";
 
 const key = "thread-drag:layout-v1";
@@ -93,6 +93,7 @@ const badgeLabels = {
   error: "Ошибка",
   question: "Требуется ответ",
   done: "Новый ответ",
+  child: "Работает дочерний тред",
 };
 
 function Line({
@@ -124,13 +125,17 @@ function Line({
     rowStatus: useSidebarThreadRowStatus(t.id),
   });
   const { badge, running } = rowState(t, hidden, seenThrough, active);
-  const spinning = running || status.rowStatus?.tone === "running";
-  const label = [badge && badgeLabels[badge], spinning && "В работе"]
-    .filter(Boolean)
-    .join(" · ");
+  const badgeLabel =
+    badge === "waiting"
+      ? (waitLabel(t) ?? "Дочерний тред ожидает")
+      : badge && badgeLabels[badge];
+  const label = [badgeLabel, running && "В работе"].filter(Boolean).join(" · ");
+  const indicator =
+    status.indicator === "working-draft" ? "draft" : status.indicator;
+  const nativeStatus =
+    status.rowStatus?.tone === "running" ? null : status.rowStatus;
   const showNative =
-    status.rowStatus ||
-    ["draft", "plan-mode", "queued-waiting"].includes(status.indicator);
+    nativeStatus || indicator === "draft" || indicator === "plan-mode";
   const { splitProps } = useSplit(t.id);
   const requests = useRequests();
   return (
@@ -184,7 +189,7 @@ function Line({
               aria-label={label}
               data-status={badge ?? "working"}
             >
-              {spinning && (
+              {running && (
                 <svg
                   className="td-loader"
                   viewBox="0 0 20 20"
@@ -197,7 +202,22 @@ function Line({
                   <path d="M10 2a8 8 0 0 1 8 8" strokeLinecap="round" />
                 </svg>
               )}
-              {badge && (
+              {badge === "waiting" && (
+                <svg
+                  className="td-clock"
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="10" cy="10" r="8" />
+                  <path d="M10 5.5V10l3 2" />
+                </svg>
+              )}
+              {badge && badge !== "waiting" && (
                 <span className="td-badge">
                   {badge === "error" ? "!" : badge === "question" ? "?" : null}
                 </span>
@@ -205,10 +225,7 @@ function Line({
             </span>
           ) : showNative ? (
             <span className="td-status" title={status.label ?? undefined}>
-              <Glyph
-                indicator={status.indicator}
-                rowStatus={status.rowStatus}
-              />
+              <Glyph indicator={indicator} rowStatus={nativeStatus} />
             </span>
           ) : null}
         </a>
