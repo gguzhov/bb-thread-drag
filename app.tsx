@@ -28,7 +28,10 @@ import {
 import type { contract } from "./server";
 import { toast } from "sonner";
 import { z } from "zod";
-import { tree, sorted, empty, type Layout, type Target } from "./model.ts";
+import {
+  tree, sorted, empty, moveProject, projectSections,
+  type Layout, type Target,
+} from "./model.ts";
 import { begin } from "./drag.ts";
 import { replyTime, rowState, waitLabel } from "./row-state.ts";
 import "./style.css";
@@ -63,6 +66,15 @@ const prefs = z.object({
     collapsedThreads: ids,
   }),
 });
+const listPreferences = {
+  pluginId: "thread-list",
+  method: "listPreferences",
+  input: null,
+  outputSchema: prefs,
+};
+function projectIds(sections: string[]) {
+  return sections.filter((s) => s.startsWith("project:")).map((s) => s.slice(8));
+}
 function read() {
   try {
     return layoutSchema.parse(JSON.parse(localStorage.getItem(key) ?? "null"));
@@ -280,30 +292,24 @@ export function List({
     };
   }, []);
   useEffect(() => {
-    if (layout) return;
     let alive = true;
     sdk.plugins
-      .callRpc({
-        pluginId: "thread-list",
-        method: "listPreferences",
-        input: null,
-        outputSchema: prefs,
-      })
+      .callRpc(listPreferences)
       .then(({ preferences: p }) => {
-        if (alive)
-          set({
-            ...empty(),
-            projects: p.sectionOrder.map((x) => x.replace(/^project:/, "")),
-            closed: [...p.collapsedProjects, ...p.collapsedThreads],
-          });
+        if (alive && !saving.current)
+          set((local) => ({
+            ...(local ?? empty()),
+            projects: projectIds(p.sectionOrder),
+            closed: local?.closed ?? [...p.collapsedProjects, ...p.collapsedThreads],
+          }));
       })
       .catch(() => {
-        if (alive) set(empty());
+        if (alive) set((local) => local ?? empty());
       });
     return () => {
       alive = false;
     };
-  }, [sdk, layout]);
+  }, [sdk]);
   const model = useMemo(
     () =>
       tree(
@@ -353,6 +359,41 @@ export function List({
       });
     } catch {
       toast.error("Не удалось сохранить состояние списка");
+    }
+  }
+  const ordered = sorted([...projects], state.projects);
+  async function dropProject(id: string, target: Target) {
+    if (saving.current) return;
+    const visible = ordered.map((p) => p.id);
+    const next = moveProject(visible, id, target);
+    if (!next) return;
+    saving.current = true;
+    try {
+      const { preferences } = await sdk.plugins.callRpc(listPreferences);
+      const sections = preferences.sectionOrder;
+      const current = sorted([...projects], projectIds(sections));
+      if (current.some((p, i) => p.id !== visible[i])) {
+        set({ ...state, projects: projectIds(sections) });
+        toast.error("Список проектов изменился. Повторите перенос.");
+        return;
+      }
+      const result = await sdk.plugins.callRpc({
+        pluginId: "thread-list",
+        method: "setPreference",
+        input: { key: "sectionOrder", value: projectSections(sections, next) },
+        outputSchema: z.object({ key: z.literal("sectionOrder"), value: ids }),
+      });
+      const updated = { ...(read() ?? state), projects: projectIds(result.value) };
+      set(updated);
+      try {
+        localStorage.setItem(key, JSON.stringify(updated));
+      } catch {
+        // BB has already persisted the order. The local layout is a cache.
+      }
+    } catch {
+      toast.error("Не удалось сохранить порядок проектов в BB.");
+    } finally {
+      saving.current = false;
     }
   }
   async function drop(t: Thread, target: Target) {
@@ -463,7 +504,7 @@ export function List({
           {branch("pinned", 0, "pinned")}
         </>
       )}
-      {sorted([...projects], state.projects).map((p) => {
+      {ordered.map((p) => {
         const closed = state.closed.includes(p.id);
         const hidden = closed ? descendants(p.id) : [];
         const badge = resolveStatus({
@@ -485,6 +526,16 @@ export function List({
                   title={p.name}
                   className="td-name"
                   aria-expanded={!closed}
+                  onPointerDown={(e) => {
+                    if (saving.current || !e.isPrimary) return;
+                    cancel.current?.();
+                    cancel.current = begin(
+                      e.nativeEvent,
+                      scroll,
+                      (target) => void dropProject(p.id, target),
+                      p,
+                    );
+                  }}
                   onClick={() => toggle(p.id)}
                 >
                   {p.name}
