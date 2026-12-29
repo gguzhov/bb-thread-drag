@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { tree, empty, zoneAt } from "./model.ts";
+import { tree, empty, zoneAt, moveProject, projectSections } from "./model.ts";
 import { rowState } from "./row-state.ts";
 
 const items = ["a", "b", "c", "d", "e"].map((id, i) => ({
@@ -28,6 +28,91 @@ test("вверх, вниз, повторное чтение", () => {
     ids(make(make(up.next).move("c", { id: "b", zone: "after" }).next), "p"),
     ["a", "b", "c"],
   );
+});
+test("проект переносится в начало, конец и между соседями", () => {
+  const visible = Object.freeze(["a", "b", "c"]);
+  const up = moveProject(visible, "c", { id: "a", zone: "before" });
+  assert.deepEqual(up, ["c", "a", "b"]);
+  assert.deepEqual(moveProject(up, "c", { id: "b", zone: "after" }), visible);
+  assert.deepEqual(moveProject(visible, "a", { id: "c", zone: "before" }), [
+    "b",
+    "a",
+    "c",
+  ]);
+  assert.deepEqual(moveProject(visible, "c", { id: "a", zone: "after" }), [
+    "a",
+    "c",
+    "b",
+  ]);
+});
+test("недопустимый и повторный перенос не требуют сохранения", () => {
+  for (const [source, id, zone] of [
+    ["a", "a", "after"],
+    ["a", "b", "before"],
+    ["b", "a", "after"],
+    ["a", "b", "child"],
+    ["a", "b", "project"],
+    ["a", "missing", "before"],
+    ["missing", "b", "after"],
+  ])
+    assert.equal(moveProject(["a", "b"], source, { id, zone }), null);
+  assert.equal(
+    moveProject(["a", "b", "a"], "a", { id: "b", zone: "after" }),
+    null,
+  );
+});
+test("скрытые проекты и чужие секции сохраняют места при перестановке", () => {
+  const previous = Object.freeze([
+    "pinned",
+    "project:proj_a",
+    "project:missing",
+    "other",
+    "project:proj_b",
+    "threads",
+  ]);
+  const ordered = Object.freeze(["proj_b", "proj_a", "proj_personal"]);
+  const next = projectSections(previous, ordered);
+  assert.deepEqual(next, [
+    "pinned",
+    "project:proj_b",
+    "project:missing",
+    "other",
+    "project:proj_a",
+    "project:proj_personal",
+    "threads",
+  ]);
+  assert.deepEqual(projectSections(next, ordered), next);
+});
+test("группа проектов раскрывается один раз, повторы исчезают", () => {
+  for (const previous of [
+    ["pinned", "projects", "threads"],
+    ["pinned", "project:a", "projects", "projects", "threads"],
+    ["pinned", "project:a", "project:a", "project:b", "threads"],
+    ["pinned", "threads"],
+  ])
+    assert.deepEqual(projectSections(previous, ["b", "b", "a"]), [
+      "pinned",
+      "project:b",
+      "project:a",
+      "threads",
+    ]);
+});
+test("перенос проекта сохраняет дерево, порядок тредов и свёрнутые ветки", () => {
+  const layout = {
+    order: { p: ["b", "a", "c"] },
+    closed: ["c"],
+    projects: ["p", "q"],
+  };
+  const before = make(layout);
+  const projects = moveProject(layout.projects, "q", {
+    id: "p",
+    zone: "before",
+  });
+  const after = tree(items, projects, { ...layout, projects });
+  assert.deepEqual(after.rows, before.rows);
+  assert.deepEqual(after.bucket, before.bucket);
+  assert.equal(after.path("d").root, "p");
+  assert.deepEqual(layout.closed, ["c"]);
 });
 test("проект берётся из BB, локальное перемещение не подменяет папку", () => {
   const state = { ...empty(), groups: { c: "q" }, closed: ["q"] };

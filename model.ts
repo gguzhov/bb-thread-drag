@@ -28,6 +28,55 @@ export function sorted<T extends { id: string }>(items: T[], order: string[]) {
   );
 }
 
+export function moveProject(
+  visible: readonly string[],
+  source: string,
+  { id, zone }: Target,
+): string[] | null {
+  if (
+    (zone !== "before" && zone !== "after") ||
+    source === id ||
+    !visible.includes(source) ||
+    !visible.includes(id) ||
+    new Set(visible).size !== visible.length
+  )
+    return null;
+  const next = visible.filter((key) => key !== source);
+  const position = next.indexOf(id) + Number(zone === "after");
+  if (visible[position] === source) return null;
+  next.splice(position, 0, source);
+  return next;
+}
+
+export function projectSections(
+  previous: readonly string[],
+  ordered: readonly string[],
+): string[] {
+  const visible = new Set(ordered.map((id) => `project:${id}`));
+  const projects = [...visible];
+  const grouped = previous.includes("projects");
+  const next: string[] = [];
+  let used = 0;
+  let insertAt = -1;
+  for (const section of previous) {
+    if (section === "projects") {
+      if (insertAt === -1) insertAt = next.length;
+    } else if (visible.has(section)) {
+      if (!grouped && used < projects.length) next.push(projects[used++]);
+    } else {
+      next.push(section);
+    }
+    if (!grouped && section.startsWith("project:")) insertAt = next.length;
+  }
+  if (insertAt === -1) insertAt = next.indexOf("threads");
+  next.splice(
+    insertAt === -1 ? next.length : insertAt,
+    0,
+    ...projects.slice(used),
+  );
+  return next;
+}
+
 export function tree<T extends Item>(
   items: readonly T[],
   projects: string[],
