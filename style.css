@@ -121,13 +121,14 @@
   max-width: 32%;
   color: var(--muted-foreground, #777);
 }
-.td-list[data-compact="false"] :is(.td-more, .td-settings) {
-  opacity: 0;
+.td-settings {
+  color: var(--muted-foreground, currentColor);
 }
-.td-list[data-compact="false"]
-  :is(.td-row, .td-head):is(:hover, :focus-within)
-  :is(.td-more, .td-settings) {
-  opacity: 1;
+.td-settings:is(:hover, :focus-visible) {
+  color: var(--foreground, currentColor);
+}
+.td-list[data-compact="false"] .td-row:not(:hover, :focus-within) .td-more {
+  opacity: 0;
 }
 .td-dragging .td-row > a,
 .td-dragging .td-list * {

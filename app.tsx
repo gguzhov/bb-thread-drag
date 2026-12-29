@@ -545,7 +545,11 @@ export function List({
                 <a
                   className="td-settings"
                   href={p.settingsHref}
-                  aria-label="Настройки проекта"
+                  onClick={(e) => {
+                    if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey)
+                      onNavigate();
+                  }}
+                  aria-label={`Настройки проекта «${p.name}»`}
                   title="Настройки проекта"
                 >
                   <Icon name="Settings" />
