@@ -23,8 +23,10 @@ import {
   useSidebarThreadRowStatus,
   useSidebarThreadDraftIds,
   type PluginSidebarThread as Thread,
+  type PluginSidebarProject as Project,
   type PluginThreadListProps,
 } from "@get-bb/plugin-sdk/app";
+import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import type { contract } from "./server";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -265,6 +267,150 @@ function Line({
     </Context>
   );
 }
+function ProjectMenu({ project, onRename, onNavigate }: {
+  project: Project;
+  onRename: () => void;
+  onNavigate: () => void;
+}) {
+  const rename = useRef(false);
+  const [open, setOpen] = useState(false);
+  const preview = useRef(false);
+  const timer = useRef<number | undefined>(undefined);
+  const previous = useRef<HTMLElement | null>(null);
+  const cancelTimer = () => window.clearTimeout(timer.current);
+  useEffect(() => cancelTimer, []);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  // Colour and Icon are portals from other React roots. Track the DOM boundary.
+  useEffect(() => {
+    if (!open || !preview.current) return;
+    function track(event: PointerEvent) {
+      if (!preview.current) return;
+      const next = event.target;
+      cancelTimer();
+      if (next instanceof Node &&
+          (trigger.current?.contains(next) || menu.current?.contains(next))) return;
+      timer.current = window.setTimeout(() => setOpen(false), 200);
+    }
+    function pin(event: PointerEvent) {
+      if (event.target instanceof Node && menu.current?.contains(event.target)) keepOpen();
+    }
+    document.addEventListener("pointerover", track, true);
+    document.addEventListener("pointerdown", pin, true);
+    return () => {
+      document.removeEventListener("pointerover", track, true);
+      document.removeEventListener("pointerdown", pin, true);
+    };
+  }, [open]);
+  function keepOpen() {
+    cancelTimer();
+    preview.current = false;
+  }
+  return (
+    <Dropdown.Root modal={false} open={open} onOpenChange={(value) => {
+      keepOpen();
+      setOpen(value);
+    }}>
+      <Dropdown.Trigger
+        ref={trigger}
+        className="td-project-actions"
+        aria-label={`Действия с проектом «${project.name}»`}
+        onPointerEnter={(event) => {
+          cancelTimer();
+          if (open || event.pointerType !== "mouse" || event.buttons) return;
+          timer.current = window.setTimeout(() => {
+            if (document.querySelector('[role="menu"][data-state="open"]')) return;
+            previous.current = document.activeElement as HTMLElement | null;
+            preview.current = true;
+            setOpen(true);
+          }, 260);
+        }}
+        onPointerLeave={open ? undefined : cancelTimer}
+        onPointerDown={(event) => {
+          if (preview.current && event.button === 0) event.preventDefault();
+          keepOpen();
+        }}
+      >
+        <Icon name="MoreHorizontal" fallback="Ellipsis" />
+      </Dropdown.Trigger>
+      <Dropdown.Portal>
+        <Dropdown.Content
+          className="td-project-menu"
+          aria-label={project.name}
+          align="start"
+          sideOffset={4}
+          collisionPadding={8}
+          ref={menu}
+          onKeyDownCapture={keepOpen}
+          onCloseAutoFocus={(event) => {
+            if (rename.current) {
+              event.preventDefault();
+              rename.current = false;
+              onRename();
+            } else if (preview.current) {
+              event.preventDefault();
+              preview.current = false;
+              previous.current?.focus({ preventScroll: true });
+            }
+          }}
+        >
+          <Dropdown.Item className="td-project-action" onSelect={() => { rename.current = true; }}>
+            <Icon name="Edit" fallback="Pencil" />Rename
+          </Dropdown.Item>
+          {/* Both BB appearance plugins insert their items before this exact menu label. */}
+          <Dropdown.Item asChild>
+            <a className="td-project-action" href={project.settingsHref}
+              onClick={(event) => {
+                if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey)
+                  onNavigate();
+              }}
+            >
+              <Icon name="Settings" />Project settings
+            </a>
+          </Dropdown.Item>
+        </Dropdown.Content>
+      </Dropdown.Portal>
+    </Dropdown.Root>
+  );
+}
+
+function ProjectRename({ project, close }: { project: Project; close: () => void }) {
+  const sdk = useSdk();
+  const finished = useRef(false);
+  async function finish(value: string) {
+    if (finished.current) return;
+    finished.current = true;
+    const name = value.trim();
+    if (name && name !== project.name) {
+      try {
+        await sdk.projects.update({ projectId: project.id, name });
+      } catch {
+        toast.error("Не удалось переименовать проект");
+      }
+    }
+    close();
+  }
+  return (
+    <input
+      className="td-rename"
+      aria-label="Название проекта"
+      autoFocus
+      defaultValue={project.name}
+      onFocus={(event) => event.currentTarget.select()}
+      onBlur={(event) => void finish(event.currentTarget.value)}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        if (event.nativeEvent.isComposing) return;
+        if (event.key === "Escape") {
+          finished.current = true;
+          close();
+        }
+        if (event.key === "Enter") void finish(event.currentTarget.value);
+      }}
+    />
+  );
+}
+
 export function List({
   activeThreadId,
   experimental_scrollElement: scroll,
@@ -278,6 +424,7 @@ export function List({
   const drafts = useSidebarThreadDraftIds();
   const [layout, set] = useState<Layout | null>(read);
   const [seen, setSeen] = useState(readSeen);
+  const [editing, setEditing] = useState<string | null>(null);
   const saving = useRef(false),
     cancel = useRef<(() => void) | undefined>(undefined);
   useEffect(() => {
@@ -521,39 +668,32 @@ export function List({
                 data-td-target={p.id}
                 data-td-project="true"
               >
-                <button
-                  type="button"
-                  title={p.name}
-                  className="td-name"
-                  aria-expanded={!closed}
-                  onPointerDown={(e) => {
-                    if (saving.current || !e.isPrimary) return;
-                    cancel.current?.();
-                    cancel.current = begin(
-                      e.nativeEvent,
-                      scroll,
-                      (target) => void dropProject(p.id, target),
-                      p,
-                    );
-                  }}
-                  onClick={() => toggle(p.id)}
-                >
-                  {p.name}
-                </button>
+                {editing === p.id ? (
+                  <ProjectRename project={p} close={() => setEditing((id) => id === p.id ? null : id)} />
+                ) : (
+                  <button
+                    type="button"
+                    title={p.name}
+                    className="td-name"
+                    aria-expanded={!closed}
+                    onPointerDown={(e) => {
+                      if (saving.current || !e.isPrimary) return;
+                      cancel.current?.();
+                      cancel.current = begin(
+                        e.nativeEvent,
+                        scroll,
+                        (target) => void dropProject(p.id, target),
+                        p,
+                      );
+                    }}
+                    onClick={() => toggle(p.id)}
+                  >
+                    {p.name}
+                  </button>
+                )}
                 <GlyphButton closed={closed} toggle={() => toggle(p.id)} />
                 {closed && <Glyph indicator={badge.indicator} />}
-                <a
-                  className="td-settings"
-                  href={p.settingsHref}
-                  onClick={(e) => {
-                    if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey)
-                      onNavigate();
-                  }}
-                  aria-label={`Настройки проекта «${p.name}»`}
-                  title="Настройки проекта"
-                >
-                  <Icon name="Settings" />
-                </a>
+                <ProjectMenu project={p} onRename={() => setEditing(p.id)} onNavigate={onNavigate} />
                 <button
                   title="Новый тред"
                   aria-label="Новый тред"

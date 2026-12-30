@@ -17,8 +17,7 @@
 .td-row,
 .td-head,
 .td-row > a,
-.td-list button,
-.td-settings {
+.td-list button {
   display: flex;
   align-items: center;
   min-width: 0;
@@ -30,8 +29,7 @@
   padding: 1px 3px;
   border-radius: 7px;
 }
-.td-list button,
-.td-settings {
+.td-list button {
   border: 0;
   background: none;
   justify-content: center;
@@ -45,14 +43,12 @@
   border-radius: 5px;
 }
 .td-list button svg,
-.td-settings svg,
 .td-provider {
   width: 15px;
   height: 15px;
   flex: none;
 }
 .td-list button:not(.td-name):hover,
-.td-settings:hover,
 .td-row:hover,
 .td-head:hover {
   background: color-mix(in srgb, currentColor 7%, transparent);
@@ -121,11 +117,61 @@
   max-width: 32%;
   color: var(--muted-foreground, #777);
 }
-.td-settings {
-  color: var(--muted-foreground, currentColor);
+.td-list[data-compact="false"] .td-head:not(:hover)
+  .td-project-actions:not(:focus-visible, [aria-expanded="true"]) {
+  opacity: 0;
+  pointer-events: none;
 }
-.td-settings:is(:hover, :focus-visible) {
-  color: var(--foreground, currentColor);
+.td-head .td-project-actions[aria-expanded="true"] {
+  background: var(--accent);
+}
+.td-head .td-rename {
+  flex: 1;
+  min-width: 0;
+  height: var(--hit);
+  padding: 0 4px;
+  color: inherit;
+  background: var(--background);
+  font: inherit;
+  border-radius: 4px;
+}
+.td-project-menu {
+  z-index: 100;
+  min-width: 172px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: 0 4px 16px #0002;
+}
+.td-project-menu [role="menuitem"] {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 8px;
+  border-radius: 4px;
+  padding: 6px 8px;
+  font-size: 12px;
+  line-height: 16px;
+  text-decoration: none;
+  color: inherit;
+  cursor: default;
+  outline: none;
+}
+.td-project-menu [role="menuitem"] > svg {
+  width: 16px;
+  height: 16px;
+}
+.td-project-menu [role="menuitem"] > svg:nth-of-type(2) {
+  margin-left: auto;
+  width: 12px;
+}
+.td-project-menu [role="menuitem"]:is(:hover, :focus-visible, [data-state="open"]) {
+  background: var(--accent);
+}
+@media (pointer: coarse), (max-width: 640px) {
+  .td-project-menu [role="menuitem"] { min-height: 44px; }
 }
 .td-list[data-compact="false"] .td-row:not(:hover, :focus-within) .td-more {
   opacity: 0;
