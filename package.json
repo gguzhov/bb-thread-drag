@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-thread-drag",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "type": "module",
   "keywords": [
     "bb-plugin",
@@ -60,7 +60,7 @@
     "vaul": "^1.1.2"
   },
   "scripts": {
-    "test": "node --test model.test.mjs transfer.test.mjs",
+    "test": "node --test model.test.mjs transfer.test.mjs project-folder.test.mjs",
     "typecheck": "tsc --noEmit"
   }
 }

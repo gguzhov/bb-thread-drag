@@ -349,3 +349,20 @@
   font-size: 12px;
   font-weight: 400;
 }
+
+.td-project-divider {
+  height: 1px;
+  margin: 4px;
+  background: var(--border);
+}
+.td-project-menu .td-project-action[data-disabled] {
+  opacity: 0.5;
+  cursor: default;
+  background: transparent;
+}
+.td-bb-settings::after {
+  content: "BB";
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--muted-foreground);
+}
